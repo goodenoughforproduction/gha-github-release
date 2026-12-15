@@ -1,0 +1,93 @@
+name: GitHub Release
+description: Create a GitHub release and optionally maintain a floating v<major> release.
+
+inputs:
+  version:
+    description: >
+      Arbitrary string used as the release tag and title (e.g. "v1.2.3").
+      The major release (v<major>) is only derived when it starts with a
+      semver-like "[v]<major>.".
+    required: true
+  recreate-major-version:
+    description: >
+      If true and the v<major> release already exists, delete it (and its tag)
+      and recreate it. If false, an existing v<major> release is left untouched.
+    required: false
+    default: "false"
+  create-major-version:
+    description: >
+      If true, allow creating a v<major> release when none exists. If false,
+      no major release is created, deleted or recreated.
+    required: false
+    default: "true"
+  cliff-config:
+    description: Path to the git-cliff configuration used to build release notes.
+    required: false
+    default: cliff.toml
+  github-token:
+    description: Token used by the gh CLI. Needs contents:write.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Touch RELEASE_NOTES.md
+      shell: bash
+      run: touch RELEASE_NOTES.md
+
+    - name: Generate release notes
+      id: cliff
+      uses: orhun/git-cliff-action@v4
+      with:
+        config: ${{ inputs.cliff-config }}
+        args: --unreleased --tag ${{ inputs.version }} --strip header
+      env:
+        OUTPUT: RELEASE_NOTES.md
+
+    - name: Create GitHub release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        VERSION: ${{ inputs.version }}
+        NOTES_FILE: ${{ steps.cliff.outputs.changelog }}
+      run: |
+        set -euo pipefail
+        gh release create "$VERSION" --title "$VERSION" --notes-file "$NOTES_FILE"
+
+    - name: Create or recreate major GitHub release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        VERSION: ${{ inputs.version }}
+        NOTES_FILE: ${{ steps.cliff.outputs.changelog }}
+        CREATE_MAJOR: ${{ inputs.create-major-version }}
+        RECREATE_MAJOR: ${{ inputs.recreate-major-version }}
+      run: |
+        set -euo pipefail
+
+        if [[ "$CREATE_MAJOR" != "true" ]]; then
+          echo "create-major-version is not true: skipping major release."
+          exit 0
+        fi
+
+        if [[ ! "$VERSION" =~ ^v?([0-9]+)\. ]]; then
+          echo "::warning::Cannot derive a major version from '$VERSION': skipping major release."
+          exit 0
+        fi
+        MAJOR_TAG="v${BASH_REMATCH[1]}"
+
+        if [[ "$MAJOR_TAG" == "$VERSION" ]]; then
+          echo "Version is already the major release: nothing more to do."
+          exit 0
+        fi
+
+        if gh release view "$MAJOR_TAG" > /dev/null 2>&1; then
+          if [[ "$RECREATE_MAJOR" != "true" ]]; then
+            echo "$MAJOR_TAG exists and recreate-major-version is not true: skipping."
+            exit 0
+          fi
+          gh release delete "$MAJOR_TAG" --cleanup-tag -y
+        fi
+
+        gh release create "$MAJOR_TAG" --title "$MAJOR_TAG" --notes-file "$NOTES_FILE"
