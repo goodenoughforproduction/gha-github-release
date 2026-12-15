@@ -1,0 +1,31 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - "releases/v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # git-cliff needs full history and tags
+
+      - name: Extract semver from branch
+        id: semver
+        uses: goodenoughforproduction/gha-semver@v1
+        with:
+          source: branch
+
+      - name: Create release
+        uses: ./
+        with:
+          version: v${{ steps.semver.outputs.version }}
+          recreate-major-version: true
+          create-major-version: true

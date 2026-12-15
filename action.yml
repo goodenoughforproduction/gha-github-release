@@ -32,8 +32,11 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Set up Nushell
+      uses: hustcer/setup-nu@v3
+
     - name: Touch RELEASE_NOTES.md
-      shell: bash
+      shell: nu {0}
       run: touch RELEASE_NOTES.md
 
     - name: Generate release notes
@@ -46,48 +49,19 @@ runs:
         OUTPUT: RELEASE_NOTES.md
 
     - name: Create GitHub release
-      shell: bash
+      shell: nu {0}
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         VERSION: ${{ inputs.version }}
         NOTES_FILE: ${{ steps.cliff.outputs.changelog }}
-      run: |
-        set -euo pipefail
-        gh release create "$VERSION" --title "$VERSION" --notes-file "$NOTES_FILE"
+      run: nu ($env.GITHUB_ACTION_PATH | path join scripts create-release.nu) $env.VERSION $env.NOTES_FILE
 
     - name: Create or recreate major GitHub release
-      shell: bash
+      shell: nu {0}
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         VERSION: ${{ inputs.version }}
         NOTES_FILE: ${{ steps.cliff.outputs.changelog }}
         CREATE_MAJOR: ${{ inputs.create-major-version }}
         RECREATE_MAJOR: ${{ inputs.recreate-major-version }}
-      run: |
-        set -euo pipefail
-
-        if [[ "$CREATE_MAJOR" != "true" ]]; then
-          echo "create-major-version is not true: skipping major release."
-          exit 0
-        fi
-
-        if [[ ! "$VERSION" =~ ^v?([0-9]+)\. ]]; then
-          echo "::warning::Cannot derive a major version from '$VERSION': skipping major release."
-          exit 0
-        fi
-        MAJOR_TAG="v${BASH_REMATCH[1]}"
-
-        if [[ "$MAJOR_TAG" == "$VERSION" ]]; then
-          echo "Version is already the major release: nothing more to do."
-          exit 0
-        fi
-
-        if gh release view "$MAJOR_TAG" > /dev/null 2>&1; then
-          if [[ "$RECREATE_MAJOR" != "true" ]]; then
-            echo "$MAJOR_TAG exists and recreate-major-version is not true: skipping."
-            exit 0
-          fi
-          gh release delete "$MAJOR_TAG" --cleanup-tag -y
-        fi
-
-        gh release create "$MAJOR_TAG" --title "$MAJOR_TAG" --notes-file "$NOTES_FILE"
+      run: nu ($env.GITHUB_ACTION_PATH | path join scripts major-release.nu) $env.VERSION $env.NOTES_FILE ($env.CREATE_MAJOR == "true") ($env.RECREATE_MAJOR == "true")
