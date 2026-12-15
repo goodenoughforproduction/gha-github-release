@@ -37,7 +37,7 @@ runs:
 
     - name: Touch RELEASE_NOTES.md
       shell: nu {0}
-      run: touch RELEASE_NOTES.md
+      run: touch GHA_TEMP_RELEASE_NOTES.md
 
     - name: Generate release notes
       id: cliff
@@ -46,7 +46,7 @@ runs:
         config: ${{ inputs.cliff-config }}
         args: --unreleased --tag ${{ inputs.version }} --strip header
       env:
-        OUTPUT: RELEASE_NOTES.md
+        OUTPUT: GHA_TEMP_RELEASE_NOTES.md
 
     - name: Create GitHub release
       shell: nu {0}
